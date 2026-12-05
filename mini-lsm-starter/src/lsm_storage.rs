@@ -310,6 +310,16 @@ impl LsmStorageInner {
             return Ok(Some(value));
         }
 
+        for memtable in snapshot.imm_memtables.iter() {
+            if let Some(value) = memtable.get(key) {
+                if value.is_empty() {
+                    // 查到了删除标记，直接返回 None，不再往更旧的 memtable 查
+                    return Ok(None);
+                }
+                return Ok(Some(value));
+            }
+        }
+
         Ok(None)
     }
 
