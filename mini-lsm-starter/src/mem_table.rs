@@ -101,6 +101,9 @@ impl MemTable {
     /// Week 2 Day 6: also append the data to the write-ahead log.
     /// Week 3 Day 5: route the write through the batch WAL implementation.
     pub fn put(&self, key: &[u8], value: &[u8]) -> Result<()> {
+        let approximate_size = key.len() + value.len();
+        self.approximate_size
+            .fetch_add(approximate_size, std::sync::atomic::Ordering::Relaxed);
         self.map
             .insert(Bytes::copy_from_slice(key), Bytes::copy_from_slice(value));
         Ok(())

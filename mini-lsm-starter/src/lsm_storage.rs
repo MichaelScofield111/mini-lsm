@@ -324,7 +324,14 @@ impl LsmStorageInner {
             let guard = self.state.read();
             Arc::clone(&guard)
         };
-        snapshot.memtable.put(key, value)
+        snapshot.memtable.put(key, value)?;
+
+        // now we need to flush new memtable
+        let lock = self.state_lock.lock();
+        if snapshot.memtable.approximate_size() >= self.options.target_sst_size {
+            self.force_freeze_memtable(&lock)?;
+        }
+        Ok(())
     }
 
     /// Remove a key from the storage by writing an empty value.
@@ -333,6 +340,10 @@ impl LsmStorageInner {
             let guard = self.state.read();
             Arc::clone(&guard)
         };
+        let lock = self.state_lock.lock();
+        if snapshot.memtable.approximate_size() >= self.options.target_sst_size {
+            self.force_freeze_memtable(&lock)?;
+        }
         snapshot.memtable.put(key, &[])
     }
 
@@ -356,9 +367,28 @@ impl LsmStorageInner {
         unimplemented!()
     }
 
+    fn freeze_memtable_with_memtable(&self, memtable: Arc<MemTable>) -> Result<()> {
+        let mut guard = self.state.write();
+        // swap the current memtable with a new one
+        let mut snapshot = guard.as_ref().clone();
+        let old_memtable = std::mem::replace(&mut snapshot.memtable, memtable);
+        snapshot.imm_memtables.insert(0, old_memtable.clone());
+        *guard = Arc::new(snapshot);
+
+        drop(guard);
+
+        Ok(())
+    }
+
     /// Force freeze the current memtable to an immutable memtable
-    pub fn force_freeze_memtable(&self, _state_lock_observer: &MutexGuard<'_, ()>) -> Result<()> {
-        unimplemented!()
+    pub fn force_freeze_memtable(&self, state_lock_observer: &MutexGuard<'_, ()>) -> Result<()> {
+        let memtable_id = self.next_sst_id();
+
+        let memtable = Arc::new(MemTable::create(memtable_id));
+
+        self.freeze_memtable_with_memtable(memtable)?;
+
+        Ok(())
     }
 
     /// Force flush the earliest-created immutable memtable to disk
