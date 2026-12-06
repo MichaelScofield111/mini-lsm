@@ -52,7 +52,7 @@ impl StorageIterator for LsmIterator {
     }
 
     fn key(&self) -> &[u8] {
-        &self.inner.key().into_inner()
+        self.inner.key().into_inner()
     }
 
     fn value(&self) -> &[u8] {
@@ -113,11 +113,11 @@ impl<I: StorageIterator> StorageIterator for FusedIterator<I> {
             bail!("the iterator is tainted");
         }
         // 2. 只有在有效时才推进；已经无效时什么也不做，直接 Ok(())
-        if self.iter.is_valid() {
-            if let Err(e) = self.iter.next() {
-                self.has_errored = true;
-                return Err(e);
-            }
+        if self.iter.is_valid()
+            && let Err(e) = self.iter.next()
+        {
+            self.has_errored = true;
+            return Err(e);
         }
         Ok(())
     }
