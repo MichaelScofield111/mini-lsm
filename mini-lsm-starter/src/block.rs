@@ -19,7 +19,7 @@ mod builder;
 mod iterator;
 
 pub use builder::BlockBuilder;
-use bytes::Bytes;
+use bytes::{Buf, BufMut, Bytes};
 pub use iterator::BlockIterator;
 
 /// A block is the smallest unit of read and caching in LSM tree. It is a collection of sorted key-value pairs.
@@ -32,11 +32,38 @@ impl Block {
     /// Encode the internal data to the data layout illustrated in the course
     /// Note: You may want to recheck if any of the expected field is missing from your output
     pub fn encode(&self) -> Bytes {
-        unimplemented!()
+        let mut buf = self.data.clone();
+        let offsets_len = self.offsets.len();
+        for offset in &self.offsets {
+            buf.put_u16(*offset);
+        }
+        buf.put_u16(offsets_len as u16);
+        buf.into()
     }
 
     /// Decode from the data layout, transform the input `data` to a single `Block`
     pub fn decode(data: &[u8]) -> Self {
-        unimplemented!()
+        // data -> (data + offset + offset_len)
+        let entry_offsets_len = (&data[data.len() - 2..]).get_u16() as usize;
+
+        // 2. Find where the offsets section starts
+        let data_end = data.len() - 2 - entry_offsets_len * 2;
+
+        // 3. Split data and offsets slices
+        let data_raw = &data[..data_end];
+        let offsets_raw = &data[data_end..data.len() - 2];
+
+        // 4. Decode each 2-byte chunk into a u16
+        let offsets = offsets_raw
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|chunk| u16::from_be_bytes(*chunk))
+            .collect();
+
+        Self {
+            data: data_raw.to_vec(),
+            offsets,
+        }
     }
 }
